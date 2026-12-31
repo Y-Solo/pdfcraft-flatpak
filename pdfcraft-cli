@@ -1,0 +1,4 @@
+#!/bin/sh
+# Official PdfCraft CLI (combine/split/extract/edit/ocr...) and its opt-in
+# stdio MCP server: `pdfcraft-cli mcp --root DIR ...`.
+exec /app/extra/pdfcraft/bin/pdfcraft-cli "$@"

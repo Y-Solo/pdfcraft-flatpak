@@ -1,0 +1,4 @@
+#!/bin/sh
+# PdfCraft GUI (egui/wgpu). The binary lives in /app/extra/pdfcraft/bin and
+# finds its OCR models at ../share/pdfcraft/models.
+exec /app/extra/pdfcraft/bin/pdfcraft "$@"

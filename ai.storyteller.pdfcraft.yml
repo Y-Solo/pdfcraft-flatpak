@@ -1,0 +1,106 @@
+id: ai.storyteller.pdfcraft
+runtime: org.freedesktop.Platform
+runtime-version: "26.08"
+sdk: org.freedesktop.Sdk
+command: pdfcraft
+separate-locales: false
+finish-args:
+  # Read fonts kept in Craft apps only from the shared store.
+  - --filesystem=xdg-data/craft-fonts:ro
+  # Display: Wayland first; X11 only when no Wayland compositor is running.
+  - --socket=wayland
+  - --socket=fallback-x11
+  # X11 shared memory (MIT-SHM). Without it the X11 fallback is slow or fails.
+  - --share=ipc
+  # GPU access for the wgpu renderer (Vulkan, or GL as a fallback).
+  - --device=dri
+  # Screen readers: AccessKit asks the accessibility bus (org.a11y.Bus) whether one is running.
+  - --talk-name=org.a11y.Bus
+  # Printing: lpstat/lp from the cups-client module reach the host's CUPS.
+  - --socket=cups
+  - --system-talk-name=org.freedesktop.Avahi
+  - --filesystem=~/.cups:ro
+  # Documents and Downloads, where PDFs usually live, so files passed by path
+  # (command line, Open Recent, "Save" next to the original) work there.
+  # Other locations go through the file-chooser portal.
+  - --filesystem=xdg-documents
+  - --filesystem=xdg-download
+  # Network: Help > Check for updates reaches GitHub, and the optional
+  # --control channel listens on 127.0.0.1 inside the sandbox.
+  - --share=network
+  # Deliberately not granted: home access, flatpak-spawn, ArtCraft Launcher.
+build-options:
+  no-debuginfo: true
+modules:
+  # CUPS client tools for craft-print: the runtime has libcups but not
+  # lpstat/lp/lpoptions. Same module as upstream's Flatpak bundle manifest.
+  - name: cups-client
+    buildsystem: simple
+    build-commands:
+      - ./configure --prefix=/app --sysconfdir=/etc --localstatedir=/var --with-rundir=/run/cups
+        --with-domainsocket=/run/cups/cups.sock --disable-shared --with-components=libcups
+        --with-dnssd=avahi --with-tls=gnutls --disable-pam --disable-dbus
+      - make -C cups libs
+      - make -C systemv lp lpoptions lpstat
+      - install -Dm755 -t /app/libexec/cups systemv/lp systemv/lpoptions systemv/lpstat
+      - for tool in lp lpoptions lpstat; do install -Dm755 cups-socket.sh "/app/bin/$tool"; done
+      - install -Dm644 -t /app/share/licenses/cups LICENSE NOTICE
+    sources:
+      - type: archive
+        url: https://github.com/OpenPrinting/cups/releases/download/v2.4.20/cups-2.4.20-source.tar.gz
+        sha256: ab4d9cd7f3e58060091d2b24972223d6401675f11c49b65abf4f6ef31dea22ff
+      - type: script
+        dest-filename: cups-socket.sh
+        commands:
+          - 'conf="$HOME/.cups/client.conf"'
+          - 'if [ -z "${CUPS_SERVER:-}" ] && [ -r "$conf" ]; then'
+          - '  server=$(sed -n ''s/^[[:space:]]*[Ss][Ee][Rr][Vv][Ee][Rr][Nn][Aa][Mm][Ee][[:space:]]\{1,\}\([^[:space:]]*\).*/\1/p'' "$conf" | tail -n 1)'
+          - '  case "$server" in'
+          - '    /*)'
+          - '      mounted=$(sed -n ''s/^[[:space:]]*ServerName \(.*\)$/\1/p'' "$conf" | sed ''s/^[[:space:]]*//'' | grep -m 1 ''^/[^:]*$'')'
+          - '      if [ "$mounted" = "$server" ]; then'
+          - '        export CUPS_SERVER=/var/run/cups/cups.sock'
+          - '      else'
+          - '        echo "${0##*/}: ~/.cups/client.conf names the CUPS socket $server, but Flatpak gave this app ${mounted:-a different one}; give each socket one ServerName line, spelled ServerName" >&2'
+          - '        exit 1'
+          - '      fi'
+          - '      ;;'
+          - '  esac'
+          - 'fi'
+          - 'exec "/app/libexec/cups/${0##*/}" "$@"'
+  - name: pdfcraft
+    buildsystem: simple
+    build-commands:
+      - install -Dm755 apply_extra.sh /app/bin/apply_extra
+      - install -Dm755 pdfcraft /app/bin/pdfcraft
+      - install -Dm755 pdfcraft-cli /app/bin/pdfcraft-cli
+      - install -Dm644 ai.storyteller.pdfcraft.desktop /app/share/applications/ai.storyteller.pdfcraft.desktop
+      - install -Dm644 ai.storyteller.pdfcraft.metainfo.xml /app/share/metainfo/ai.storyteller.pdfcraft.metainfo.xml
+      - install -Dm644 ai.storyteller.pdfcraft.mime.xml /app/share/mime/packages/ai.storyteller.pdfcraft.xml
+      - mkdir -p /app/share/icons && cp -R hicolor /app/share/icons/
+    sources:
+      # BEGIN MANAGED EXTRA-DATA
+      # Managed by scripts/resolve-release.py from the publish workflow: official
+      # PdfCraft Linux x86_64 tarball (GUI + CLI + MCP + OCR models), URL + SHA-256 + size pinned.
+      - type: extra-data
+        filename: pdfcraft.tar.gz
+        only-arches:
+          - x86_64
+        url: https://github.com/storytold/pdfcraft/releases/download/v0.23.2/pdfcraft-0.23.2-linux-x86_64.tar.gz
+        sha256: 82285d45bd9ca450ac4531328d45bb25f1a6063ce9a8ef3e80ca76578ea4857e
+        size: 162220055
+      # END MANAGED EXTRA-DATA
+      - type: file
+        path: apply_extra.sh
+      - type: file
+        path: pdfcraft
+      - type: file
+        path: pdfcraft-cli
+      - type: file
+        path: ai.storyteller.pdfcraft.desktop
+      - type: file
+        path: ai.storyteller.pdfcraft.metainfo.xml
+      - type: file
+        path: ai.storyteller.pdfcraft.mime.xml
+      - type: dir
+        path: icons
